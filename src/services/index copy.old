@@ -1,0 +1,49 @@
+import { fetchAndStoreNews } from "./fetchNews";
+import { summarizeText } from "./summarizeNews";
+import { textToAudio } from "./generateAudio";
+import { createVideoWithAudio } from "./createVideo";
+//import { uploadToYouTube } from "./services/uploadYouTube";
+import { scrapeCNN } from './scrapeNews';
+import { sequelize } from "../config/sequelize";
+import { News } from "../models/News";
+import path from "path";
+
+async function main() {
+  try {
+    await sequelize.authenticate();
+    console.log("DB connected");
+
+    // Sync tables
+    await sequelize.sync();
+
+    await fetchAndStoreNews();
+
+    // Find one news without summary
+    const article = await News.findOne({ where: { summary: null } });
+    if (!article) {
+      console.log("No news to process.");
+      return;
+    }
+
+    const summary = await summarizeText(article.content || article.description || article.title);
+
+    article.summary = summary;
+    await article.save();
+
+    const audioFile = path.resolve(`audio_${article.id}.mp3`);
+    await textToAudio(summary, audioFile);
+
+    const imageFile = path.resolve("background.jpg");
+    const videoFile = path.resolve(`video_${article.id}.mp4`);
+    await createVideoWithAudio(imageFile, audioFile, videoFile, 15);
+
+    // Uncomment to upload after manual confirmation
+    // await uploadToYouTube(videoFile, article.title, summary);
+  } catch (error) {
+    console.error(error);
+  } finally {
+    await sequelize.close();
+  }
+}
+
+main();
